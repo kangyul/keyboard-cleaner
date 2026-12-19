@@ -47,7 +47,3 @@ KeyboardCleaner installs a session-level `CGEventTap` that intercepts `keyDown`,
 
 - The power / Touch ID button is handled by macOS and cannot be blocked. Avoid long-pressing it while cleaning.
 - Permissions are granted to the terminal app that launches the binary, not to the binary itself.
-
-## License
-
-MIT
