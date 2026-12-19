@@ -9,9 +9,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var statusItem: NSStatusItem!
     var toggleMenuItem: NSMenuItem!
     var hud: NSPanel!
+    var trackpadMenuItem: NSMenuItem!
+    var hudTitle: NSTextField?
+
+    /// 잠금 시 트랙패드/마우스도 함께 막을지 여부
+    var lockTrackpad = true {
+        didSet { updateUI() }
+    }
+    var frozenCursor: CGPoint?
 
     var locked = false {
-        didSet { updateUI() }
+        didSet {
+            applyCursorFreeze()
+            updateUI()
+        }
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -27,7 +38,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         setupStatusItem()
         setupHUD()
         updateUI()
-        print("✅ 실행 중. ⌘ + ⇧ + Enter 로 키보드 잠금/해제. (메뉴바 아이콘에서 종료 가능)")
+        if CommandLine.arguments.contains("--keyboard-only") { lockTrackpad = false }
+        print("✅ 실행 중. ⌘ + ⇧ + Enter 로 잠금/해제 (트랙패드 잠금: \(lockTrackpad ? "켜짐" : "꺼짐")). 메뉴바 아이콘에서 종료 가능")
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        CGAssociateMouseAndMouseCursorPosition(1) // 커서 연결 복구
     }
 
     // MARK: - 권한
@@ -41,11 +57,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func startEventTap() -> Bool {
         let NX_SYSDEFINED: UInt64 = 14 // 밝기/볼륨/미디어 키
-        let mask: CGEventMask =
+        var mask: CGEventMask =
             (1 << CGEventType.keyDown.rawValue) |
             (1 << CGEventType.keyUp.rawValue) |
             (1 << CGEventType.flagsChanged.rawValue) |
             (1 << NX_SYSDEFINED)
+        for t in AppDelegate.pointerEventTypes { mask |= 1 << t }
 
         guard let tap = CGEvent.tapCreate(
             tap: .cgSessionEventTap,
@@ -61,6 +78,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
         CGEvent.tapEnable(tap: tap, enable: true)
         return true
+    }
+
+    /// 트랙패드/마우스 이벤트: 클릭, 이동, 드래그, 스크롤, 제스처(확대/회전/스와이프 등)
+    static let pointerEventTypes: [UInt64] = [
+        1, 2, 3, 4,         // left/right mouse down/up
+        5, 6, 7,            // mouse moved, left/right dragged
+        22,                 // scroll wheel
+        25, 26, 27,         // other mouse down/up/dragged
+        18, 19, 20,         // rotate, begin/end gesture
+        29, 30, 31, 32, 34, // gesture, magnify, swipe, smart magnify, pressure
+    ]
+
+    /// 잠금 중 커서를 현재 위치에 고정
+    func applyCursorFreeze() {
+        let freeze = locked && lockTrackpad
+        if freeze {
+            frozenCursor = CGEvent(source: nil)?.location
+        } else {
+            frozenCursor = nil
+        }
+        CGAssociateMouseAndMouseCursorPosition(freeze ? 0 : 1)
     }
 
     /// 탭 콜백에서 호출. 이벤트를 통과시키면 true, 막으면 false.
@@ -90,7 +128,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
 
-        return !locked
+        if !locked { return true }
+
+        let isPointer = AppDelegate.pointerEventTypes.contains(UInt64(type.rawValue))
+        if isPointer && !lockTrackpad { return true }
+        if isPointer, let p = frozenCursor, type == .mouseMoved || type == .leftMouseDragged
+            || type == .rightMouseDragged || type == .otherMouseDragged {
+            CGWarpMouseCursorPosition(p) // 연결 해제가 풀린 경우를 대비해 커서를 되돌림
+        }
+        return false
     }
 
     // MARK: - UI
@@ -101,6 +147,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         toggleMenuItem = NSMenuItem(title: "", action: #selector(toggleFromMenu), keyEquivalent: "")
         toggleMenuItem.target = self
         menu.addItem(toggleMenuItem)
+        trackpadMenuItem = NSMenuItem(title: "트랙패드도 잠그기", action: #selector(toggleTrackpadOption), keyEquivalent: "")
+        trackpadMenuItem.target = self
+        menu.addItem(trackpadMenuItem)
         menu.addItem(.separator())
         let quit = NSMenuItem(title: "종료", action: #selector(quit), keyEquivalent: "")
         quit.target = self
@@ -125,7 +174,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         bg.wantsLayer = true
         bg.layer?.cornerRadius = 18
 
-        let title = NSTextField(labelWithString: "🔒 키보드 잠김")
+        let title = NSTextField(labelWithString: "")
+        hudTitle = title
         title.font = .systemFont(ofSize: 28, weight: .bold)
         let sub = NSTextField(labelWithString: "청소가 끝나면 ⌘ + ⇧ + Enter 로 해제")
         sub.font = .systemFont(ofSize: 15)
@@ -146,6 +196,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func updateUI() {
         statusItem?.button?.title = locked ? "🔒" : "⌨️"
         toggleMenuItem?.title = locked ? "잠금 해제  (⌘⇧↩)" : "키보드 잠금  (⌘⇧↩)"
+        trackpadMenuItem?.state = lockTrackpad ? .on : .off
+        hudTitle?.stringValue = lockTrackpad ? "🔒 키보드 · 트랙패드 잠김" : "🔒 키보드 잠김"
         guard let hud else { return }
         if locked {
             if let screen = NSScreen.main {
@@ -160,6 +212,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc func toggleFromMenu() { locked.toggle() }
+    @objc func toggleTrackpadOption() { lockTrackpad.toggle() }
     @objc func quit() { NSApp.terminate(nil) }
 }
 
