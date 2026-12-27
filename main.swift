@@ -27,11 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         guard ensureAccessibility(), startEventTap() else {
-            print("""
-            ❌ 키보드 이벤트를 가로챌 권한이 없습니다.
-               시스템 설정 → 개인정보 보호 및 보안 → '손쉬운 사용' 과 '입력 모니터링' 에서
-               이 프로그램을 실행한 앱(예: Terminal, iTerm)을 허용한 뒤 다시 실행하세요.
-            """)
+            showPermissionAlert()
             NSApp.terminate(nil)
             return
         }
@@ -47,6 +43,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     // MARK: - 권한
+
+    /// 권한이 없을 때 안내. Finder 에서 더블클릭으로 실행하면 터미널 출력이 보이지 않으므로 알림창으로 표시.
+    func showPermissionAlert() {
+        let bundled = Bundle.main.bundlePath.hasSuffix(".app")
+        let target = bundled ? "KeyboardCleaner" : "이 프로그램을 실행한 터미널 앱(예: Terminal, iTerm)"
+        let message = """
+        시스템 설정 → 개인정보 보호 및 보안 → '손쉬운 사용' 과 '입력 모니터링' 에서 \(target) 을(를) 허용한 뒤 다시 실행하세요.
+        """
+        print("❌ 키보드 이벤트를 가로챌 권한이 없습니다.\n   " + message)
+
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.messageText = "권한이 필요합니다"
+        alert.informativeText = message
+        alert.addButton(withTitle: "시스템 설정 열기")
+        alert.addButton(withTitle: "닫기")
+        if alert.runModal() == .alertFirstButtonReturn,
+           let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+            NSWorkspace.shared.open(url)
+        }
+    }
 
     func ensureAccessibility() -> Bool {
         let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
