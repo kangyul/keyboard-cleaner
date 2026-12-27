@@ -1,3 +1,5 @@
+<p align="center"><img src="icon/icon_1024.png" width="160" alt="KeyboardCleaner icon"></p>
+
 # KeyboardCleaner
 
 A tiny macOS menu bar utility that **locks your keyboard and trackpad so you can clean them** without typing garbage, clicking things, or triggering shortcuts.
@@ -55,6 +57,20 @@ When run from a terminal, permissions are granted to the terminal app (e.g. Term
 3. Press **⌘ + ⇧ + Enter** again to unlock.
 4. Toggle **Lock trackpad too** in the menu bar menu to choose whether the trackpad is locked.
 5. Quit from the menu bar icon. Unlock first: `Ctrl+C` in the terminal is blocked while locked.
+
+## App icon
+
+The icon is drawn in code by `icon/make_icon.swift`. To regenerate it:
+
+```sh
+swift icon/make_icon.swift icon/icon_1024.png
+mkdir -p AppIcon.iconset
+for s in 16 32 128 256 512; do
+  sips -z $s $s icon/icon_1024.png --out AppIcon.iconset/icon_${s}x${s}.png
+  sips -z $((s*2)) $((s*2)) icon/icon_1024.png --out AppIcon.iconset/icon_${s}x${s}@2x.png
+done
+iconutil -c icns AppIcon.iconset -o icon/AppIcon.icns && rm -rf AppIcon.iconset
+```
 
 ## How it works
 
